@@ -2,6 +2,7 @@ const encoder = new TextEncoder();
 const ORIGINS = new Set(["https://gaia-ascendis.pages.dev", "https://gaia.corripio.com.do"]);
 import { verifyPin } from "./pin.js";
 import { existingZendeskUser } from "./_zendesk.js";
+import { createKioskTicketProof } from "./_oauth.js";
 
 function json(body, status) {
   return new Response(JSON.stringify(body), {
@@ -80,7 +81,10 @@ export async function onRequestPost(context) {
     iat: now,
     exp: now + 300
   }, keyId, secret);
-  return json({ jwt: jwt }, 200);
+  const ticketProof = body.kiosk === true && Number.isSafeInteger(user.id) && env.GAIA_ADMIN_SIGNING_KEY
+    ? await createKioskTicketProof(user.id, env)
+    : undefined;
+  return json({ jwt, ticketProof }, 200);
 }
 
 export async function onRequest(context) {

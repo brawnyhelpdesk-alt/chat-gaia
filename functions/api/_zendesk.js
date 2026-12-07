@@ -51,7 +51,7 @@ export async function existingZendeskUser(env, cedula) {
       const data = await response.json();
       const users = Array.isArray(data?.users) ? data.users : [];
       const user = users.find((item) => item && String(item.external_id || "") === cedula && item.suspended !== true);
-      return user ? { ok: true } : { ok: false, error: "user_not_found" };
+      return user ? { ok: true, id: user.id } : { ok: false, error: "user_not_found" };
     } catch { return { ok: false, error: "service_unavailable" }; }
   }
   const email = typeof env.ZENDESK_SUPPORT_EMAIL === "string" ? env.ZENDESK_SUPPORT_EMAIL : "";
@@ -66,6 +66,6 @@ export async function existingZendeskUser(env, cedula) {
     const data = await response.json();
     const users = Array.isArray(data?.users) ? data.users : [];
     const user = users.find((item) => item && String(item.external_id || "") === cedula && item.suspended !== true);
-    return user ? { ok: true } : { ok: false, error: "user_not_found" };
+    return user ? { ok: true, id: user.id } : { ok: false, error: "user_not_found" };
   } catch { return { ok: false, error: "service_unavailable" }; }
 }

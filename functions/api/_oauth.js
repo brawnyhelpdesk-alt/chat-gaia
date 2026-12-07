@@ -51,3 +51,19 @@ export async function readState(value, env) {
 export function html(text, status = 200) {
   return new Response(`<!doctype html><meta charset="utf-8"><title>GAIA</title><main><h1>GAIA</h1><p>${text}</p></main>`, { status, headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "X-Content-Type-Options": "nosniff" } });
 }
+
+export async function createKioskTicketProof(userId, env) {
+  const payload = base64Url(encoder.encode(JSON.stringify({ userId, exp: Math.floor(Date.now() / 1000) + 1800 })));
+  return `${payload}.${base64Url(await hmac(`kiosk-ticket:${payload}`, env.GAIA_ADMIN_SIGNING_KEY))}`;
+}
+
+export async function readKioskTicketProof(value, env) {
+  if (typeof value !== "string" || value.length > 512 || !env.GAIA_ADMIN_SIGNING_KEY) return null;
+  const [payload, signature, extra] = value.split(".");
+  const actual = decodeBase64Url(signature || "");
+  if (!payload || extra !== undefined || !actual || !equal(await hmac(`kiosk-ticket:${payload}`, env.GAIA_ADMIN_SIGNING_KEY), actual)) return null;
+  try {
+    const data = JSON.parse(new TextDecoder().decode(decodeBase64Url(payload)));
+    return Number.isSafeInteger(data.userId) && data.userId > 0 && Number.isInteger(data.exp) && data.exp > Math.floor(Date.now() / 1000) ? data.userId : null;
+  } catch { return null; }
+}

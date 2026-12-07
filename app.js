@@ -21,6 +21,8 @@
   const defaultIcons = { password: "key", access: "access", failure: "alert", configuration: "settings", equipment: "laptop", system: "system", consultation: "consultation" };
   const form = document.getElementById("identificacion"), input = document.getElementById("cedula"), fields = document.getElementById("datos-cedula"), pinFields = document.getElementById("datos-pin"), pinInput = document.getElementById("pin"), pinConfirm = document.getElementById("confirmar-pin"), pinConfirmBox = document.getElementById("confirmacion-pin"), pinLabel = document.getElementById("etiqueta-pin"), pinHelp = document.getElementById("ayuda-pin"), button = document.getElementById("continuar"), notice = document.getElementById("aviso"), panel = document.getElementById("chat-panel"), requestPanel = document.getElementById("request-panel"), detailPanel = document.getElementById("detail-panel"), confirmPanel = document.getElementById("confirm-panel"), detailTitle = document.getElementById("detalle-titulo"), detailChoices = document.getElementById("detail-choices"), selectionSummary = document.getElementById("selection-summary"), customOptions = document.getElementById("custom-options");
   const touchKeypad = document.getElementById("touch-keypad");
+  const ticketReceipt = document.getElementById("kiosk-ticket-receipt");
+  let ticketProof, ticketTimer;
   let keypadTarget = input;
   let widgetAvailable = false, widgetConnecting = false, authenticated = false, currentCedula = "", selectedFlow = "", selectedChoice = "", pinMode = "cedula", attempt = 0, timeout, widgetReadyTimeout, inactivityTimer, awaitingReply = false;
   let updateKioskScroll = function () {};
@@ -53,10 +55,42 @@
   function fail(current, text) { if (current !== attempt) return; attempt += 1; clearTimeout(timeout); showLanding(); message(text, true); }
   function clearInactivityTimer() { clearTimeout(inactivityTimer); inactivityTimer = undefined; }
   function endSession(text) {
+    clearTimeout(ticketTimer);
+    ticketProof = undefined;
+    if (ticketReceipt?.open) {
+      ticketReceipt.close();
+      ticketReceipt.querySelector("strong").textContent = "";
+    }
+    input.value = "";
+    hideKeypad();
     clearInactivityTimer(); awaitingReply = false; authenticated = false; currentCedula = ""; selectedFlow = ""; selectedChoice = ""; pinMode = "cedula"; pinInput.value = ""; pinConfirm.value = ""; attempt += 1;
     try { window.zE("messenger", "logoutUser"); } catch {}
-    showLanding(); message(text, false); input.focus();
+    showLanding(); message(text, false); if (!touchKeypad) input.focus();
   }
+  function watchKioskTicket(current, conversationId) {
+    if (!ticketReceipt || !ticketProof || typeof conversationId !== "string") return;
+    const deadline = Date.now() + 30 * 60 * 1000;
+    async function check() {
+      if (current !== attempt || !authenticated || Date.now() >= deadline) return;
+      try {
+        const { ticket } = await apiRequest("/api/kiosk-ticket", { conversationId, proof: ticketProof }, 8000);
+        if (current !== attempt || !authenticated) return;
+        if (Number.isSafeInteger(ticket) && ticket > 0) {
+          clearInactivityTimer();
+          ticketReceipt.querySelector("strong").textContent = `#${ticket}`;
+          ticketReceipt.showModal();
+          ticketTimer = setTimeout(() => endSession("Tu ticket fue registrado y tu sesión se cerró."), 8000);
+          return;
+        }
+      } catch (error) {
+        if (["ticket_lookup_unavailable", "unauthorized", "invalid_request", "forbidden"].includes(error.code)) return;
+      }
+      if (current === attempt && authenticated) ticketTimer = setTimeout(check, 10000);
+    }
+    clearTimeout(ticketTimer);
+    void check();
+  }
+  ticketReceipt?.addEventListener("cancel", (event) => event.preventDefault());
   function startInactivityTimer() {
     clearInactivityTimer(); awaitingReply = true;
     inactivityTimer = setTimeout(function () { if (awaitingReply) endSession("Tu sesión se cerró por falta de respuesta. Ingresa tu cédula para volver a iniciar."); }, 5 * 60 * 1000);
@@ -132,7 +166,7 @@
     } finally { clearTimeout(timer); }
   }
   async function pinRequest(body) { return apiRequest("/api/pin", body, 12000); }
-  async function requestMessagingToken(cedula, pin) { const body = await apiRequest("/api/gaia-token", { cedula: cedula, pin: pin }, 15000); if (!body || typeof body.jwt !== "string" || body.jwt.length < 20) { const error = new Error("invalid-token-response"); error.code = "invalid-token-response"; throw error; } return body.jwt; }
+  async function requestMessagingToken(cedula, pin) { const body = await apiRequest("/api/gaia-token", { cedula, pin, kiosk: !!ticketReceipt }, 15000); if (!body || typeof body.jwt !== "string" || body.jwt.length < 20) { const error = new Error("invalid-token-response"); error.code = "invalid-token-response"; throw error; } return body; }
   function loginErrorText(error) {
     const reason = typeof error?.reason === "string" ? error.reason.replace(/[^a-z0-9_.-]/gi, "").slice(0, 60) : "";
     return reason ? `Zendesk rechazó la autenticación (${reason}). Intenta de nuevo.` : "No pudimos autenticar el chat de Zendesk. Intenta de nuevo.";
@@ -146,8 +180,9 @@
     try {
       window.zE("messenger", "loginUser", async function (callback) {
         try {
-          const jwt = await requestMessagingToken(cedula, pin);
+          const { jwt, ticketProof: proof } = await requestMessagingToken(cedula, pin);
           if (current !== attempt) return;
+          ticketProof = proof;
           callback(jwt);
         } catch (error) { fail(current, tokenErrorText(error)); }
       }, function (error) {
@@ -155,6 +190,7 @@
         if (error) { fail(current, loginErrorText(error)); return; }
         clearTimeout(timeout);
         authenticated = true;
+        hideKeypad();
         currentCedula = cedula;
         button.disabled = false;
         form.hidden = true;
@@ -182,6 +218,7 @@
             if (conversationError) { fail(current, "No pudimos abrir la consulta. Intenta de nuevo."); return; }
             window.zE("messenger:ui", "navigation", { screen: "Conversation", options: { conversationId: conversation.id } });
             clearTimeout(timeout); input.value = ""; button.disabled = false; startInactivityTimer(); message("Escribe tu consulta para que GAIA pueda ayudarte.");
+            watchKioskTicket(current, conversation.id);
           });
         });
       });
@@ -206,6 +243,7 @@
             if (conversationError) { fail(current, "No pudimos iniciar tu nueva solicitud. Intenta de nuevo."); return; }
             window.zE("messenger:ui", "navigation", { screen: "Conversation", options: { conversationId: conversation.id } });
             clearTimeout(timeout); input.value = ""; button.disabled = false; startInactivityTimer(); message("Tu nueva solicitud fue enviada a GAIA.");
+            watchKioskTicket(current, conversation.id);
           });
         });
       });
