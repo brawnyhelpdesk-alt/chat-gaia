@@ -75,6 +75,7 @@ button:disabled { cursor:wait; opacity:.7; }
 .technology-kiosk.keypad-open form { padding:20px 36px 26px; }
 .technology-kiosk.keypad-open .keypad-grid button { min-height:46px; }
 .technology-kiosk.keypad-open .keypad-grid .keypad-enter { min-height:42px; }
+.technology-kiosk.keypad-open .install-app { display:none; }
 .kiosk-scroll-next { position:fixed; right:22px; bottom:20px; z-index:15; display:grid; width:46px; height:46px; padding:0; border:1px solid #444; border-radius:50%; place-items:center; color:#fff; background:#202020; box-shadow:0 8px 22px rgba(0,0,0,.28); font-size:30px; font-weight:300; line-height:1; }.technology-kiosk.keypad-open .kiosk-scroll-next { display:none; }
 .noscript { margin:0; padding:0 25px 25px; color:#b42318; }
 footer { padding:18px 24px; font-size:12px; text-align:center; color:#5e758c; background:#fff; }

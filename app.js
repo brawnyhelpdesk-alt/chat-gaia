@@ -229,8 +229,15 @@
   let checks = 0; const waiting = setInterval(function () { try { if (connectWidget()) clearInterval(waiting); else if (++checks >= 50) { clearInterval(waiting); message("No pudimos cargar GAIA. Actualiza la página e intenta de nuevo.", true); } } catch { clearInterval(waiting); message("No pudimos cargar GAIA. Actualiza la página e intenta de nuevo.", true); } }, 300);
   input.addEventListener("input", function () { input.removeAttribute("aria-invalid"); });
   [pinInput, pinConfirm].forEach(function (element) { element.addEventListener("input", function () { element.removeAttribute("aria-invalid"); }); });
-  [input, pinInput, pinConfirm].forEach(function (element) { element.addEventListener("focus", function () { showKeypad(element); }); });
-  if (touchKeypad) document.addEventListener("pointerdown", function (event) { if (!event.target.closest("#touch-keypad, #cedula, #pin, #confirmar-pin")) hideKeypad(); });
+  if (touchKeypad) {
+    [input, pinInput, pinConfirm].forEach(function (element) {
+      element.addEventListener("focus", function () { showKeypad(element); });
+      element.addEventListener("click", function () { showKeypad(element); });
+    });
+    document.addEventListener("pointerdown", function (event) {
+      if (!event.target.closest("#touch-keypad, #datos-cedula, #datos-pin")) hideKeypad();
+    });
+  }
   if (touchKeypad) touchKeypad.querySelectorAll("[data-keypad-key]").forEach(function (key) { key.addEventListener("click", function () { const value = key.dataset.keypadKey; if (value === "enter") { hideKeypad(); form.requestSubmit(); return; } if (!keypadTarget) return; if (value === "clear") keypadTarget.value = ""; else if (value === "backspace") keypadTarget.value = keypadTarget.value.slice(0, -1); else if (keypadTarget.value.length < Number(keypadTarget.maxLength || 99)) keypadTarget.value += value; keypadTarget.dispatchEvent(new Event("input", { bubbles: true })); keypadTarget.focus({ preventScroll: true }); }); });
   const kioskScroll = document.getElementById("kiosk-scroll-next");
   if (kioskScroll) { updateKioskScroll = function () { const bottom = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 16; kioskScroll.textContent = bottom ? "↑" : "↓"; kioskScroll.setAttribute("aria-label", bottom ? "Volver arriba" : "Ver más servicios"); }; kioskScroll.addEventListener("click", function () { const bottom = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 16; window.scrollTo({ top: bottom ? 0 : window.scrollY + Math.max(280, Math.round(window.innerHeight * .62)), behavior: "smooth" }); }); window.addEventListener("scroll", updateKioskScroll, { passive: true }); window.addEventListener("resize", updateKioskScroll); updateKioskScroll(); }
