@@ -56,9 +56,21 @@
   }
   function hideRequestPanels() { requestPanel.hidden = detailPanel.hidden = confirmPanel.hidden = true; }
   function activateKeypad(target) { if (!touchKeypad || !target) return; keypadTarget = target; }
-  function showKeypad(target) { activateKeypad(target); if (!touchKeypad) return; touchKeypad.hidden = false; document.body.classList.add("keypad-open"); }
+  function showKeypad(target) {
+    if (!touchKeypad || form.hidden) return;
+    activateKeypad(target);
+    touchKeypad.hidden = false;
+    document.body.classList.add("keypad-open");
+    requestAnimationFrame(() => {
+      if (touchKeypad.hidden || keypadTarget !== target) return;
+      const field = target.getBoundingClientRect();
+      const availableBottom = touchKeypad.getBoundingClientRect().top - 12;
+      if (field.bottom > availableBottom) window.scrollBy(0, Math.ceil(field.bottom - availableBottom));
+      else if (field.top < 12) window.scrollBy(0, Math.floor(field.top - 12));
+    });
+  }
   function hideKeypad() { if (!touchKeypad) return; touchKeypad.hidden = true; document.body.classList.remove("keypad-open"); }
-  function showLanding() { document.body.classList.remove("chat-active"); panel.hidden = true; if (authenticated) { form.hidden = true; hideRequestPanels(); requestPanel.hidden = false; requestAnimationFrame(updateKioskScroll); return; } form.hidden = false; fields.hidden = pinMode !== "cedula"; pinFields.hidden = pinMode === "cedula"; pinConfirmBox.hidden = pinMode !== "enroll"; hideRequestPanels(); button.disabled = false; button.textContent = pinMode === "enroll" ? "Crear PIN y continuar" : pinMode === "verify" ? "Ingresar a GAIA" : "Continuar con GAIA"; activateKeypad(pinMode === "cedula" ? input : pinInput); }
+  function showLanding() { document.body.classList.remove("chat-active"); panel.hidden = true; if (authenticated) { form.hidden = true; hideRequestPanels(); requestPanel.hidden = false; if (touchKeypad) window.scrollTo({ top: 0, behavior: "instant" }); requestAnimationFrame(updateKioskScroll); return; } form.hidden = false; fields.hidden = pinMode !== "cedula"; pinFields.hidden = pinMode === "cedula"; pinConfirmBox.hidden = pinMode !== "enroll"; hideRequestPanels(); button.disabled = false; button.textContent = pinMode === "enroll" ? "Crear PIN y continuar" : pinMode === "verify" ? "Ingresar a GAIA" : "Continuar con GAIA"; activateKeypad(pinMode === "cedula" ? input : pinInput); }
   function showChat() { panel.hidden = false; document.body.classList.add("chat-active"); }
   function fail(current, text) { if (current !== attempt) return; attempt += 1; clearTimeout(timeout); showLanding(); message(text, true); }
   function clearInactivityTimer() { clearTimeout(inactivityTimer); inactivityTimer = undefined; }
@@ -319,9 +331,51 @@
       if (!event.target.closest("#touch-keypad, #datos-cedula, #datos-pin")) hideKeypad();
     });
   }
-  if (touchKeypad) touchKeypad.querySelectorAll("[data-keypad-key]").forEach(function (key) { key.addEventListener("click", function () { const value = key.dataset.keypadKey; if (value === "enter") { hideKeypad(); form.requestSubmit(); return; } if (!keypadTarget) return; if (value === "clear") keypadTarget.value = ""; else if (value === "backspace") keypadTarget.value = keypadTarget.value.slice(0, -1); else if (keypadTarget.value.length < Number(keypadTarget.maxLength || 99)) keypadTarget.value += value; keypadTarget.dispatchEvent(new Event("input", { bubbles: true })); keypadTarget.focus({ preventScroll: true }); }); });
-  const kioskScroll = document.getElementById("kiosk-scroll-next");
-  if (kioskScroll) { updateKioskScroll = function () { const bottom = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 16; kioskScroll.textContent = bottom ? "↑" : "↓"; kioskScroll.setAttribute("aria-label", bottom ? "Volver arriba" : "Ver más servicios"); }; kioskScroll.addEventListener("click", function () { const bottom = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 16; window.scrollTo({ top: bottom ? 0 : window.scrollY + Math.max(280, Math.round(window.innerHeight * .62)), behavior: "smooth" }); }); window.addEventListener("scroll", updateKioskScroll, { passive: true }); window.addEventListener("resize", updateKioskScroll); updateKioskScroll(); }
+  if (touchKeypad) touchKeypad.querySelectorAll("[data-keypad-key]").forEach((key) => {
+    key.addEventListener("click", () => {
+      if (button.disabled || form.hidden) return;
+      const value = key.dataset.keypadKey;
+      if (value === "enter") {
+        if (pinMode === "enroll" && keypadTarget === pinInput && /^[0-9]{4}$/.test(pinInput.value) && !pinConfirm.value) {
+          pinConfirm.focus({ preventScroll: true });
+          return;
+        }
+        hideKeypad();
+        form.requestSubmit();
+        return;
+      }
+      if (!keypadTarget) return;
+      if (value === "clear") keypadTarget.value = "";
+      else if (value === "backspace") keypadTarget.value = keypadTarget.value.slice(0, -1);
+      else if (keypadTarget.value.length < keypadTarget.maxLength) keypadTarget.value += value;
+      keypadTarget.dispatchEvent(new Event("input", { bubbles: true }));
+      keypadTarget.focus({ preventScroll: true });
+    });
+  });
+  const kioskScroll = document.getElementById("kiosk-scroll");
+  if (kioskScroll) {
+    const up = document.getElementById("kiosk-scroll-up");
+    const down = document.getElementById("kiosk-scroll-down");
+    updateKioskScroll = function () {
+      const remaining = document.documentElement.scrollHeight - window.innerHeight - window.scrollY;
+      kioskScroll.hidden = !authenticated || requestPanel.hidden || !panel.hidden || (remaining <= 2 && window.scrollY <= 2);
+      up.disabled = window.scrollY <= 2;
+      down.disabled = remaining <= 2;
+    };
+    function scrollCatalog(direction) {
+      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      window.scrollBy({ top: direction * Math.round(window.innerHeight * .52), behavior: reducedMotion ? "instant" : "smooth" });
+    }
+    up.addEventListener("click", () => scrollCatalog(-1));
+    down.addEventListener("click", () => scrollCatalog(1));
+    window.addEventListener("scroll", updateKioskScroll, { passive: true });
+    window.addEventListener("resize", updateKioskScroll);
+    const catalogObserver = new MutationObserver(updateKioskScroll);
+    catalogObserver.observe(requestPanel, { attributes: true, attributeFilter: ["hidden"] });
+    catalogObserver.observe(panel, { attributes: true, attributeFilter: ["hidden"] });
+    if (typeof ResizeObserver === "function") new ResizeObserver(updateKioskScroll).observe(document.body);
+    updateKioskScroll();
+  }
   document.querySelectorAll("[data-flow]").forEach(function (choice) { choice.addEventListener("click", function () { showFlow(choice.dataset.flow); }); });
   document.getElementById("hacer-consulta").addEventListener("click", startConsultation);
   document.getElementById("volver-solicitudes").addEventListener("click", showLanding); document.getElementById("cambiar-solicitud").addEventListener("click", function () { showFlow(selectedFlow); }); document.getElementById("abrir-solicitud").addEventListener("click", startNewConversation); document.getElementById("mis-conversaciones").addEventListener("click", openExistingConversations); document.getElementById("volver").addEventListener("click", showLanding); document.getElementById("cerrar-sesion").addEventListener("click", function () { endSession("Tu sesión fue cerrada."); }); const catalogLogout = document.getElementById("cerrar-sesion-catalogo"); if (catalogLogout) catalogLogout.addEventListener("click", function () { endSession("Tu sesión fue cerrada."); }); window.addEventListener("pagehide", function () { clearInactivityTimer(); input.value = ""; });

@@ -79,7 +79,16 @@ button:disabled { cursor:wait; opacity:.7; }
 .kiosk-ticket-receipt { width:min(460px,calc(100% - 32px)); padding:32px; border:1px solid #d7e3eb; border-radius:20px; color:var(--navy); background:#fff; text-align:center; }
 .kiosk-ticket-receipt::backdrop { background:rgba(5,41,75,.75); }
 .kiosk-ticket-receipt strong { display:block; margin:12px 0; font-size:clamp(40px,8vw,64px); overflow-wrap:anywhere; }
-.kiosk-scroll-next { position:fixed; right:22px; bottom:20px; z-index:15; display:grid; width:46px; height:46px; padding:0; border:1px solid #444; border-radius:50%; place-items:center; color:#fff; background:#202020; box-shadow:0 8px 22px rgba(0,0,0,.28); font-size:30px; font-weight:300; line-height:1; }.technology-kiosk.keypad-open .kiosk-scroll-next { display:none; }
+.kiosk-scroll { position:fixed; right:12px; bottom:max(12px,env(safe-area-inset-bottom)); z-index:15; display:grid; gap:8px; }
+.kiosk-scroll button { display:grid; width:52px; height:52px; padding:0; border:1px solid #444; border-radius:50%; place-items:center; color:#fff; background:#202020; box-shadow:0 4px 14px rgba(0,0,0,.24); font-size:28px; line-height:1; touch-action:manipulation; }
+.kiosk-scroll button:disabled { opacity:.55; box-shadow:none; }
+.technology-kiosk.keypad-open .kiosk-scroll,.technology-kiosk.chat-active .kiosk-scroll { display:none; }
+.technology-kiosk .kiosk-scroll:not([hidden]) ~ .install-app { display:none; }
+.technology-kiosk .keypad-grid button { touch-action:manipulation; }
+.technology-kiosk .touch-keypad { max-height:65vh; overflow-y:auto; }
+@media (max-height:640px) {
+  .technology-kiosk.keypad-open .keypad-grid button { min-height:42px; padding:4px; }
+}
 .noscript { margin:0; padding:0 25px 25px; color:#b42318; }
 footer { padding:18px 24px; font-size:12px; text-align:center; color:#5e758c; background:#fff; }
 .install-app { position:fixed; right:16px; bottom:16px; z-index:30; display:grid; grid-template-columns:42px 1fr auto auto; gap:10px; align-items:center; width:min(calc(100vw - 32px),410px); padding:12px; border:1px solid #cbdce7; border-radius:14px; color:var(--ink); background:#fff; box-shadow:0 14px 35px rgba(5,41,75,.23); }.install-app img { width:42px; height:42px; border-radius:11px; object-fit:cover; object-position:center 19%; }.install-app strong { display:block; font-size:14px; }.install-app p { margin:3px 0 0; color:var(--muted); font-size:12px; line-height:1.35; }.install-app button { min-height:36px; padding:7px 10px; border:0; border-radius:8px; color:#fff; background:var(--cyan); font-weight:750; }.install-app #install-app-close { width:28px; min-width:28px; padding:0; color:#58728e; background:transparent; font-size:22px; font-weight:400; }
