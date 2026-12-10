@@ -38,7 +38,9 @@ async function oauthToken(env) {
 export async function existingZendeskUser(env, cedula) {
   const base = apiBase(env);
   if (!base) return { ok: false, error: "service_unavailable" };
-  const oauth = await oauthToken(env);
+  let oauth;
+  try { oauth = await oauthToken(env); }
+  catch { return { ok: false, error: "service_unavailable" }; }
   if (oauth) {
     try {
       let response = await fetch(`${base}/api/v2/users/search?external_id=${encodeURIComponent(cedula)}`, { headers: { "Authorization": `Bearer ${oauth.access_token}`, "Accept": "application/json" }, signal: AbortSignal.timeout(6000) });

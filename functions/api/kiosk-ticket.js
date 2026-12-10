@@ -1,5 +1,6 @@
 import { json, originAllowed } from "./_admin.js";
 import { readKioskTicketProof, zendeskBase } from "./_oauth.js";
+import { allowRequest } from "./_traffic.js";
 
 export async function onRequestPost({ request, env }) {
   if (!originAllowed(request)) return json({ error: "forbidden" }, 403);
@@ -10,6 +11,7 @@ export async function onRequestPost({ request, env }) {
   if (typeof body?.conversationId !== "string" || !/^[a-z0-9-]{8,64}$/i.test(body.conversationId)) return json({ error: "invalid_request" }, 400);
   const requesterId = await readKioskTicketProof(body.proof, env);
   if (!requesterId) return json({ error: "unauthorized" }, 401);
+  if (!allowRequest(request, `kiosk-ticket:${requesterId}`, 12)) return json({ error: "rate_limited" }, 429);
   const base = zendeskBase(env);
   const token = env.ZENDESK_KIOSK_TICKETS_TOKEN;
   if (!base || !token) return json({ error: "ticket_lookup_unavailable" }, 503);

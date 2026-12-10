@@ -1,4 +1,5 @@
 import { existingZendeskUser } from "./_zendesk.js";
+import { allowRequest } from "./_traffic.js";
 const encoder = new TextEncoder();
 const ORIGINS = new Set(["https://gaia-ascendis.pages.dev", "https://gaia.corripio.com.do"]);
 const PIN_PATTERN = /^[0-9]{4}$/;
@@ -56,7 +57,7 @@ async function failedAttempt(limiter, env) {
 }
 
 export async function verifyPin(request, env, cedula, pin) {
-  if (!env.GAIA_OPTIONS || !PIN_PATTERN.test(pin || "")) return { ok: false, status: 400, error: "invalid_request" };
+  if (!env.GAIA_OPTIONS || typeof pin !== "string" || !PIN_PATTERN.test(pin)) return { ok: false, status: 400, error: "invalid_request" };
   const limiter = await limited(request, env, cedula);
   if (limiter.locked) return { ok: false, status: 429, error: "locked" };
   const key = await recordKey("gaia-pin", cedula);
@@ -79,11 +80,13 @@ export async function onRequestPost({ request, env }) {
   if (!cedula) return json({ error: "invalid_request" }, 400);
   const key = await recordKey("gaia-pin", cedula);
   if (body?.action === "status") {
+    if (!allowRequest(request, "pin-status", 90)) return json({ error: "rate_limited" }, 429);
     const user = await existingZendeskUser(env, cedula);
     if (!user.ok) return json({ error: user.error }, user.error === "user_not_found" ? 404 : 503);
     return json({ enrolled: Boolean(await env.GAIA_OPTIONS.get(key)) });
   }
-  if (body?.action !== "enroll" || !PIN_PATTERN.test(body?.pin || "")) return json({ error: "invalid_request" }, 400);
+  if (body?.action !== "enroll" || typeof body.pin !== "string" || !PIN_PATTERN.test(body.pin)) return json({ error: "invalid_request" }, 400);
+  if (!allowRequest(request, "pin-enroll", 45)) return json({ error: "rate_limited" }, 429);
   const user = await existingZendeskUser(env, cedula);
   if (!user.ok) return json({ error: user.error }, user.error === "user_not_found" ? 404 : 503);
   if (await env.GAIA_OPTIONS.get(key)) return json({ error: "already_enrolled" }, 409);

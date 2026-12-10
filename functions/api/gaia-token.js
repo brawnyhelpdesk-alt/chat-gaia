@@ -3,6 +3,7 @@ const ORIGINS = new Set(["https://gaia-ascendis.pages.dev", "https://gaia.corrip
 import { verifyPin } from "./pin.js";
 import { existingZendeskUser } from "./_zendesk.js";
 import { createKioskTicketProof } from "./_oauth.js";
+import { allowRequest } from "./_traffic.js";
 
 function json(body, status) {
   return new Response(JSON.stringify(body), {
@@ -63,6 +64,7 @@ export async function onRequestPost(context) {
   }
   const cedula = normalizeCedula(body?.cedula);
   if (!cedula) return json({ error: "invalid_request" }, 400);
+  if (!allowRequest(request, "gaia-token", 90)) return json({ error: "rate_limited" }, 429);
   const verification = await verifyPin(request, env, cedula, body?.pin);
   if (!verification.ok) return json({ error: verification.error }, verification.status);
   const user = await existingZendeskUser(env, cedula);

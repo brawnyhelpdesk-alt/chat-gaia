@@ -1,4 +1,5 @@
 import { authenticated, beginMfa, currentMfaEnrollment, disableMfa, enableMfa, json, mfaStatus, originAllowed, regenerateRecoveryCodes, verifyCurrentTotp, verifyMfa, verifyPassword } from "../_admin.js";
+import { allowRequest } from "../_traffic.js";
 
 async function permitted(request, env) {
   return originAllowed(request) && env.GAIA_OPTIONS && env.GAIA_ADMIN_SIGNING_KEY && await authenticated(request, env);
@@ -14,6 +15,8 @@ export async function onRequestPost({ request, env }) {
   if (!request.headers.get("Content-Type")?.toLowerCase().startsWith("application/json") || Number(request.headers.get("Content-Length") || "0") > 1024) return json({ error: "invalid_request" }, 400);
   let body;
   try { body = await request.json(); } catch { return json({ error: "invalid_request" }, 400); }
+  if (!allowRequest(request, "admin-mfa", 12)) return json({ error: "rate_limited" }, 429);
+  if (["begin", "enable"].includes(body?.action) && (await mfaStatus(env)).enabled) return json({ error: "mfa_already_enabled" }, 409);
   if (body?.action === "begin") return json(await beginMfa(env));
   if (body?.action === "enable") {
     const recoveryCodes = await enableMfa(env, body.code, body.enrollmentToken);

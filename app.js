@@ -22,11 +22,19 @@
   const form = document.getElementById("identificacion"), input = document.getElementById("cedula"), fields = document.getElementById("datos-cedula"), pinFields = document.getElementById("datos-pin"), pinInput = document.getElementById("pin"), pinConfirm = document.getElementById("confirmar-pin"), pinConfirmBox = document.getElementById("confirmacion-pin"), pinLabel = document.getElementById("etiqueta-pin"), pinHelp = document.getElementById("ayuda-pin"), button = document.getElementById("continuar"), notice = document.getElementById("aviso"), panel = document.getElementById("chat-panel"), requestPanel = document.getElementById("request-panel"), detailPanel = document.getElementById("detail-panel"), confirmPanel = document.getElementById("confirm-panel"), detailTitle = document.getElementById("detalle-titulo"), detailChoices = document.getElementById("detail-choices"), selectionSummary = document.getElementById("selection-summary"), customOptions = document.getElementById("custom-options");
   const touchKeypad = document.getElementById("touch-keypad");
   const ticketReceipt = document.getElementById("kiosk-ticket-receipt");
+  const requestNotice = document.getElementById("aviso-solicitudes");
   let ticketProof, ticketTimer;
   let keypadTarget = input;
-  let widgetAvailable = false, widgetConnecting = false, authenticated = false, currentCedula = "", selectedFlow = "", selectedChoice = "", pinMode = "cedula", attempt = 0, timeout, widgetReadyTimeout, inactivityTimer, awaitingReply = false;
+  let widgetAvailable = false, widgetConnecting = false, widgetFailed = false, authenticated = false, currentCedula = "", selectedFlow = "", selectedChoice = "", pinMode = "cedula", attempt = 0, timeout, widgetReadyTimeout, inactivityTimer, kioskIdleTimer, awaitingReply = false;
   let updateKioskScroll = function () {};
-  function message(text, error) { notice.textContent = text; notice.className = error ? "notice error" : "notice"; }
+  function message(text, error) {
+    notice.textContent = text;
+    notice.className = error ? "notice error" : "notice";
+    if (requestNotice) {
+      requestNotice.textContent = authenticated && error ? text : "";
+      requestNotice.hidden = !requestNotice.textContent;
+    }
+  }
   function setIcon(target, name) {
     if (!target) return;
     target.replaceChildren();
@@ -55,6 +63,8 @@
   function fail(current, text) { if (current !== attempt) return; attempt += 1; clearTimeout(timeout); showLanding(); message(text, true); }
   function clearInactivityTimer() { clearTimeout(inactivityTimer); inactivityTimer = undefined; }
   function endSession(text) {
+    clearTimeout(timeout);
+    clearTimeout(kioskIdleTimer);
     clearTimeout(ticketTimer);
     ticketProof = undefined;
     if (ticketReceipt?.open) {
@@ -67,6 +77,11 @@
     try { window.zE("messenger", "logoutUser"); } catch {}
     showLanding(); message(text, false); if (!touchKeypad) input.focus();
   }
+  function resetKioskIdle() {
+    if (!touchKeypad || !authenticated || ticketReceipt?.open) return;
+    clearTimeout(kioskIdleTimer);
+    kioskIdleTimer = setTimeout(() => endSession("Sesión cerrada por inactividad."), 5 * 60 * 1000);
+  }
   function watchKioskTicket(current, conversationId) {
     if (!ticketReceipt || !ticketProof || typeof conversationId !== "string") return;
     const deadline = Date.now() + 30 * 60 * 1000;
@@ -77,6 +92,7 @@
         if (current !== attempt || !authenticated) return;
         if (Number.isSafeInteger(ticket) && ticket > 0) {
           clearInactivityTimer();
+          clearTimeout(kioskIdleTimer);
           ticketReceipt.querySelector("strong").textContent = `#${ticket}`;
           ticketReceipt.showModal();
           ticketTimer = setTimeout(() => endSession("Tu ticket fue registrado y tu sesión se cerró."), 8000);
@@ -172,6 +188,7 @@
     return reason ? `Zendesk rechazó la autenticación (${reason}). Intenta de nuevo.` : "No pudimos autenticar el chat de Zendesk. Intenta de nuevo.";
   }
   function tokenErrorText(error) {
+    if (error?.code === "rate_limited") return "Hay demasiados intentos. Espera un minuto y vuelve a intentar.";
     const texts = { invalid_pin: "El PIN no es correcto. Intenta de nuevo.", locked: "Por seguridad, espera 15 minutos antes de volver a intentar.", pin_not_set: "Debes crear tu PIN antes de continuar.", service_timeout: "La validación está tardando más de lo normal. Intenta de nuevo." };
     return texts[error?.code] || "No pudimos verificar tu acceso. Intenta de nuevo.";
   }
@@ -190,6 +207,7 @@
         if (error) { fail(current, loginErrorText(error)); return; }
         clearTimeout(timeout);
         authenticated = true;
+        resetKioskIdle();
         hideKeypad();
         currentCedula = cedula;
         button.disabled = false;
@@ -255,16 +273,41 @@
     window.zE("messenger:set", "locale", "es");
     window.zE("messenger:set", "cookies", "functional");
     window.zE("messenger:on", "close", showLanding);
-    window.zE("messenger:set", "beforeMessageSent", function (outgoingMessage) { if (awaitingReply) { awaitingReply = false; clearInactivityTimer(); } return outgoingMessage; });
-    widgetReadyTimeout = setTimeout(function () { if (!widgetAvailable) message("No pudimos completar la conexión con Zendesk. Actualiza la página e intenta de nuevo.", true); }, 20000);
+    window.zE("messenger:set", "beforeMessageSent", function (outgoingMessage) { resetKioskIdle(); if (awaitingReply) { awaitingReply = false; clearInactivityTimer(); } return outgoingMessage; });
+    widgetReadyTimeout = setTimeout(reportWidgetFailure, 20000);
     window.zE("messenger:get", "config", function () {
       clearTimeout(widgetReadyTimeout);
       widgetAvailable = true;
-      message("Ingresa tu cédula para continuar.");
+      widgetFailed = false;
+      if (pinMode === "cedula" && !button.disabled && !notice.classList.contains("error")) message("Ingresa tu cédula para continuar.");
     });
     return true;
   }
-  let checks = 0; const waiting = setInterval(function () { try { if (connectWidget()) clearInterval(waiting); else if (++checks >= 50) { clearInterval(waiting); message("No pudimos cargar GAIA. Actualiza la página e intenta de nuevo.", true); } } catch { clearInterval(waiting); message("No pudimos cargar GAIA. Actualiza la página e intenta de nuevo.", true); } }, 300);
+  function reportWidgetFailure() {
+    widgetFailed = true;
+    if (!button.disabled && !notice.classList.contains("error")) message("El chat de Zendesk no está disponible. Recarga GAIA para volver a conectarlo.", true);
+  }
+  let checks = 0;
+  const waiting = setInterval(function () {
+    try {
+      if (connectWidget()) clearInterval(waiting);
+      else {
+        checks++;
+        if (checks === 50) reportWidgetFailure();
+        if (checks >= 200) clearInterval(waiting);
+      }
+    } catch {
+      clearInterval(waiting);
+      reportWidgetFailure();
+    }
+  }, 300);
+  if (touchKeypad) {
+    document.addEventListener("pointerdown", resetKioskIdle, { passive: true });
+    document.addEventListener("keydown", resetKioskIdle);
+    window.addEventListener("pageshow", (event) => {
+      if (event.persisted && authenticated) endSession("La sesión anterior se cerró.");
+    });
+  }
   input.addEventListener("input", function () { input.removeAttribute("aria-invalid"); });
   [pinInput, pinConfirm].forEach(function (element) { element.addEventListener("input", function () { element.removeAttribute("aria-invalid"); }); });
   if (touchKeypad) {
@@ -294,7 +337,10 @@
     const pin = pinInput.value;
     if (!/^[0-9]{4}$/.test(pin)) { pinInput.setAttribute("aria-invalid", "true"); message("El PIN debe tener 4 dígitos.", true); pinInput.focus(); return; }
     if (pinMode === "enroll" && pin !== pinConfirm.value) { pinConfirm.setAttribute("aria-invalid", "true"); message("Los PIN no coinciden.", true); pinConfirm.focus(); return; }
-    if (!widgetAvailable) { message("GAIA todavía está cargando. Intenta de nuevo en un momento.", true); return; }
+    if (!widgetAvailable) {
+      message(widgetFailed ? "El chat de Zendesk no está disponible. Recarga GAIA para volver a conectarlo." : "GAIA se está conectando a Zendesk. Intenta de nuevo en un momento.", true);
+      return;
+    }
     button.disabled = true; const current = ++attempt; timeout = setTimeout(function () { fail(current, "GAIA está tardando en responder. Intenta de nuevo."); }, 30000);
     try { if (pinMode === "enroll") await pinRequest({ action: "enroll", cedula: currentCedula, pin: pin }); authenticate(current, currentCedula, pin); }
     catch (error) { if (error.code === "already_enrolled") { pinMode = "verify"; showLanding(); message("El PIN ya fue creado. Ingresa tu PIN para continuar.", true); } else fail(current, "No pudimos crear tu PIN. Intenta de nuevo."); }
